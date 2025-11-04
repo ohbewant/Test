@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
+<title>Lead the Dog v3 — Fixed</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0b0b; --frame:#fff; --game-bg:#4b8b3b;
+    --neon:#4ad1ff; --btn-dark:#071429; --btn-light:#0b2130;
+  }
+  html,body{height:100%;margin:0;background:var(--bg);color:#fff;font-family:'Press Start 2P',monospace;display:flex;flex-direction:column;align-items:center;}
+  .pixelated{image-rendering:pixelated; image-rendering: crisp-edges;}
+  
+#titleBox {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 6%;
+    background: rgba(0,0,0,0.85);
+    padding: 10px;
+    border: 3px solid var(--frame);
+    border-radius: 6px;
+    text-align: center;
+    z-index: 30;
+    width: 95vw;            /* 👈 responsive width */
+    max-width: 380px;       /* 👈 keep it neat on desktop */
+  }
+
+  #titleCanvas {
+    width: 90%;             /* 👈 scale automatically within box */
+    height: auto;           /* 👈 keep aspect ratio */
+    image-rendering: pixelated;
+    border: 4px solid white;
+    background: #0b0b0b;
+    display: block;
+    margin: 6px auto;
+  }
+  #controls{display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:12px;z-index:10}
+  #levelText{position:fixed;left:50%;transform:translateX(-50%);top:2%;color:#ffea00;font-weight:700;display:none;z-index:25;font-family:'Press Start 2P'}
+  #gameOver{position:fixed;left:50%;transform:translateX(-50%);top:8%;background:rgba(0,0,0,0.85);padding:12px;border:3px solid var(--frame);border-radius:6px;text-align:center;z-index:40;display:none}
+  a{color:var(--neon);text-decoration:none}
+  @media (max-width:480px){
+    #titleBox{width:92%}
+    #game{width:94vw;height:94vw}
+  }
+</style>
+</head>
+<body>
+  <div id="titleBox">
+    <canvas id="titleCanvas" width="320" height="160" class="pixelated"></canvas>
+    <div style="display:flex;gap:10px;justify-content:center;margin-top:8px">
+      <canvas id="startCanvas" class="ui-canvas pixelated" width="128" height="32" style="width:192px;height:48px;"></canvas>
+      <canvas id="muteCanvas" class="ui-canvas pixelated" width="128" height="32" style="width:192px;height:48px;"></canvas>
+    </div>
+  </div>
+
+  <div id="levelText">Next Level!</div>
+
+  <div id="gameOver">
+    <div style="margin-bottom:8px">GAME OVER!</div>
+    <div style="margin-bottom:8px">Lead better — join Gen-Z Conference!</div>
+    <div style="margin-bottom:8px">
+      <a target="_blank" rel="noopener" href="https://docs.google.com/forms/d/e/1FAIpQLScHcOXRKkEmfqitddCC2vVj8sC604PkDTqw9xzavjE4a6qQGQ/viewform?usp=sharing&ouid=117054623552356789176">👉 Sign up here</a>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:center;margin-top:8px">
+      <canvas id="restartCanvas" class="ui-canvas pixelated" width="160" height="40" style="width:240px;height:60px;"></canvas>
+    </div>
+  </div>
+
+  <canvas id="game" width="400" height="400" class="pixelated" style="width:400px;height:400px"></canvas>
+
+  <div id="controls">
+    <canvas id="leftArrow" class="ui-canvas pixelated" width="32" height="32" style="width:64px;height:64px;"></canvas>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <canvas id="upArrow" class="ui-canvas pixelated" width="32" height="32" style="width:64px;height:64px;"></canvas>
+      <canvas id="downArrow" class="ui-canvas pixelated" width="32" height="32" style="width:64px;height:64px;"></canvas>
+    </div>
+    <canvas id="rightArrow" class="ui-canvas pixelated" width="32" height="32" style="width:64px;height:64px;"></canvas>
+  </div>
+
+<script>
+/* ------------ helper draw functions ---------- */
+const neon = '#4ad1ff';
+const dark = '#071429';
+const lightPanel = '#0b2130';
+
+function drawButtonCanvas(cv, text){
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = dark; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = lightPanel; ctx.fillRect(4,4,W-8,H-8);
+  ctx.strokeStyle = neon; ctx.lineWidth = 1; ctx.strokeRect(2,2,W-4,H-4);
+  ctx.fillStyle = neon;
+  // font size scaled to canvas height
+  ctx.font = `${Math.floor(H*0.45)}px "Press Start 2P", monospace`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, W/2, H/2 + 2);
+}
+
+function drawArrowCanvas(cv, dir){
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = dark; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = lightPanel; ctx.fillRect(3,3,W-6,H-6);
+  // 8x8 map
+  const maps = {
+    up:[
+      '..XX....',
+      '.XXXX...',
+      'XX..XX..',
+      '...XX...',
+      '...XX...',
+      '...XX...',
+      '...XX...',
+      '........'
+    ],
+    down:[
+      '........',
+      '...XX...',
+      '...XX...',
+      '...XX...',
+      '...XX...',
+      'XX..XX..',
+      '.XXXX...',
+      '..XX....'
+    ],
+    left:[
+      '....XX..',
+      '...XX...',
+      '..XX....',
+      '.XXXXXXX',
+      '.XXXXXXX',
+      '..XX....',
+      '...XX...',
+      '....XX..'
+    ],
+    right:[
+      '..XX....',
+      '...XX...',
+      '....XX..',
+      'XXXXXXX.',
+      'XXXXXXX.',
+      '....XX..',
+      '...XX...',
+      '..XX....'
+    ]
+  };
+  const map = maps[dir];
+  const scale = Math.floor((Math.min(W,H)-12)/8);
+  const ox = Math.round((W - scale*8)/2);
+  const oy = Math.round((H - scale*8)/2);
+  for(let y=0;y<8;y++){
+    for(let x=0;x<8;x++){
+      if(map[y][x] === 'X'){ ctx.fillStyle = neon; ctx.fillRect(ox + x*scale, oy + y*scale, scale, scale); }
+    }
+  }
+  ctx.strokeStyle = neon; ctx.lineWidth = 1; ctx.strokeRect(4,4,W-8,H-8);
+}
+
+function pressEffect(cv, redrawFn){
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(4,4,W-8,H-8);
+  setTimeout(redrawFn, 120);
+}
+
+/* ------------ title canvas (text + bulldog) ---------- */
+const titleCanvas = document.getElementById('titleCanvas');
+const tctx = titleCanvas.getContext('2d');
+
+function drawTitle(){
+  // background/frame
+  tctx.fillStyle = '#0b0b0b'; tctx.fillRect(0,0,titleCanvas.width, titleCanvas.height);
+  tctx.fillStyle = '#fff'; tctx.fillRect(8,8,titleCanvas.width-16, titleCanvas.height-16);
+  tctx.fillStyle = '#0b0b0b'; tctx.fillRect(12,12,titleCanvas.width-24, titleCanvas.height-24);
+
+  // Title text - ensure font fallback if not loaded
+  tctx.fillStyle = neon;
+  tctx.font = '12px "Press Start 2P", monospace'; tctx.textAlign = 'center';
+  tctx.fillText('LEAD THE DOG', titleCanvas.width/2, 28);
+  tctx.fillStyle = '#fff'; tctx.font = '8px "Press Start 2P", monospace';
+  tctx.fillText('Tap START or press Space', titleCanvas.width/2, 44);
+
+  // bulldog (12x12) - ready-to-run pose left
+  drawBulldog(tctx, 48, 64, 12, 12, 4);
+
+  // tiny preview human/dog at right
+  drawTinyHuman(tctx, titleCanvas.width - 88, 72);
+  drawTinyDog(tctx, titleCanvas.width - 68, 72);
+}
+
+function drawBulldog(ctx, sx, sy, w, h, scale){
+  const map = [
+    '..bbbbbbbb..',
+    '.bbbbbbbbbb.',
+    '.bbdddabbdb.',
+    '.bdssssssdb.',
+    '.bdssssssdb.',
+    '..bbbbbbbb..',
+    '..bssbbbssb..',
+    '..bssbbbssb..',
+    '...bsssss...',
+    '....bb.bb...',
+    '.....bb.....',
+    '....b..b....'
+  ];
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      const ch = map[y][x];
+      if(ch === '.') continue;
+      let col = '#8b4513';
+      if(ch === 'd') col = '#5c2f10';
+      if(ch === 's') col = '#f1c27d';
+      ctx.fillStyle = col;
+      ctx.fillRect(sx + x*scale, sy + y*scale, scale, scale);
+    }
+  }
+}
+function drawTinyHuman(ctx, x, y){
+  ctx.fillStyle = '#ffdd00'; ctx.fillRect(x, y, 8, 8);
+  ctx.fillStyle = '#0066ff'; ctx.fillRect(x, y+8, 8, 4);
+}
+function drawTinyDog(ctx, x, y){
+  ctx.fillStyle = '#8b4513'; ctx.fillRect(x, y+4, 10, 6);
+  ctx.fillStyle = '#5c2f10'; ctx.fillRect(x+8, y+2, 3, 3);
+}
+
+/* ------------ UI canvases (buttons + arrows) ---------- */
+const startCanvas = document.getElementById('startCanvas');
+const muteCanvas = document.getElementById('muteCanvas');
+const restartCanvas = document.getElementById('restartCanvas');
+const upC = document.getElementById('upArrow');
+const downC = document.getElementById('downArrow');
+const leftC = document.getElementById('leftArrow');
+const rightC = document.getElementById('rightArrow');
+
+function drawAllUI(){
+  drawButtonCanvas(startCanvas, 'START');
+  drawButtonCanvas(muteCanvas, 'MUTE');
+  drawButtonCanvas(restartCanvas, 'RESTART');
+  drawArrowCanvas(upC,'up');
+  drawArrowCanvas(downC,'down');
+  drawArrowCanvas(leftC,'left');
+  drawArrowCanvas(rightC,'right');
+}
+
+/* ensure fonts loaded then draw; fallback to immediate draw */
+if(document.fonts && document.fonts.ready){
+  document.fonts.ready.then(()=>{ drawTitle(); drawAllUI(); }).catch(()=>{ drawTitle(); drawAllUI(); });
+} else {
+  drawTitle(); drawAllUI();
+}
+
+/* ------------ game core (400x400) ---------- */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = 400, H = 400;
+
+let player, dog, lanes, cars, speed, running, score, crossingCooldown;
+
+function resetState(){
+  player = { x: 180, y: 360, size: 16 };
+  dog = { x: player.x + 18, y: player.y + 2, size: 14 };
+  lanes = 5; cars = []; speed = 2; score = 0; running = true; crossingCooldown = false;
+  spawnCars();
+}
+function spawnCars(){
+  cars = []; const colors = ['#d22','#2ad','#ff7f00','#9b59b6','#2ecc71'];
+  for(let i=0;i<lanes;i++){
+    const y = i*70 + 40; const dir = i%2===0?1:-1; const x = dir===1?Math.random()*-200:Math.random()*600;
+    cars.push({x,y,w:50,h:20,dir,color:colors[i%colors.length]});
+  }
+}
+function updateCars(){ for(const car of cars){ car.x += car.dir * speed; if(car.dir===1 && car.x>W+30) car.x=-150; if(car.dir===-1 && car.x< -150) car.x = W+30; } }
+function rectCollide(a,b){ return a.x < b.x + b.w && a.x + a.size > b.x && a.y < b.y + b.h && a.y + a.size > b.y; }
+function checkCollision(){ for(const car of cars) if(rectCollide(player,car) || rectCollide(dog,car)) return true; return false; }
+
+/* drawing */
+function drawBackground(){
+  ctx.fillStyle = '#66aaff'; ctx.fillRect(0,0,W,60);
+  ctx.fillStyle = '#555'; ctx.fillRect(0,60,W,320);
+  ctx.strokeStyle = '#ddd'; ctx.setLineDash([12,10]);
+  for(let i=0;i<lanes;i++){ ctx.beginPath(); ctx.moveTo(0,100 + i*70); ctx.lineTo(W,100 + i*70); ctx.stroke(); }
+  ctx.setLineDash([]);
+}
+function drawCars(){ for(const car of cars){ ctx.fillStyle = car.color; ctx.fillRect(Math.round(car.x), car.y, car.w, car.h); ctx.fillStyle = '#000'; ctx.fillRect(Math.round(car.x)+6, car.y+4, 8, 8); ctx.fillRect(Math.round(car.x)+car.w-14, car.y+4, 8, 8); } }
+function drawPlayerAndDog(){
+  ctx.strokeStyle = '#ff9900'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(player.x+8, player.y+8); ctx.lineTo(dog.x+6, dog.y+6); ctx.stroke();
+  ctx.fillStyle = '#0066ff'; ctx.fillRect(player.x+2, player.y+12, 4, 4); ctx.fillRect(player.x+10, player.y+12, 4, 4);
+  ctx.fillStyle = '#ffdd00'; ctx.fillRect(player.x+2, player.y+4, 12, 8);
+  ctx.fillStyle = '#f1c27d'; ctx.fillRect(player.x+4, player.y-4, 8, 6);
+  dog.x += (player.x + 18 - dog.x) * 0.22; dog.y += (player.y - dog.y) * 0.22;
+  const dx = Math.round(dog.x), dy = Math.round(dog.y);
+  ctx.fillStyle = '#8b4513'; ctx.fillRect(dx, dy+4, 14, 8); ctx.fillRect(dx-4, dy+2, 6, 6);
+  ctx.fillStyle = '#5c2f10'; ctx.fillRect(dx-4, dy, 2, 2); ctx.fillRect(dx+14, dy+5, 3, 2);
+  ctx.fillStyle = '#000'; ctx.fillRect(dx+10, dy+4, 2, 2);
+}
+function drawHUD(){ ctx.fillStyle = '#fff'; ctx.font = '12px "Press Start 2P", monospace'; ctx.fillText('Crossed: ' + score, 10, 18); ctx.fillText('Speed: ' + speed.toFixed(1), 300, 18); }
+
+/* loop */
+let last = 0;
+function loop(ts){
+  if(!running) return;
+  if(!last) last = ts; last = ts;
+  ctx.clearRect(0,0,W,H);
+  drawBackground(); updateCars(); drawCars(); drawPlayerAndDog(); drawHUD();
+  if(player.y <= 0 && !crossingCooldown){
+    crossingCooldown = true; score++; speed += 0.6; showLevelText();
+    setTimeout(()=> { player.y = 360; dog.y = player.y + 2; crossingCooldown = false; }, 260);
+  }
+  if(checkCollision()){ endGame(); return; }
+  requestAnimationFrame(loop);
+}
+function showLevelText(){ const el = document.getElementById('levelText'); el.style.display = 'block'; el.textContent = 'Next Level! Speed: ' + speed.toFixed(1); setTimeout(()=> el.style.display = 'none', 900); }
+
+function clamp(){ player.x = Math.max(0, Math.min(player.x, W - player.size)); player.y = Math.max(0, Math.min(player.y, H - player.size)); dog.x = player.x + 18; }
+function move(dir){ if(!running) return; const step = 20; if(dir==='up'){ player.y -= step; dog.y -= step } if(dir==='down'){ player.y += step; dog.y += step } if(dir==='left'){ player.x -= step; dog.x -= step } if(dir==='right'){ player.x += step; dog.x += step } clamp(); }
+
+function startGame(){
+  if(!audioInit){ initAudio(); audioInit = true; }
+  document.getElementById('titleBox').style.display = 'none'; document.getElementById('gameOver').style.display = 'none';
+  resetState(); last = 0; requestAnimationFrame(loop);
+}
+function endGame(){ running = false; document.getElementById('gameOver').style.display = 'block'; }
+
+/* ------------ controls binding ------------ */
+function bindPressCanvas(cv, handler, redraw){
+  cv.addEventListener('touchstart', (e)=>{ e.preventDefault(); pressEffect(cv, ()=>{ if(redraw) redraw(); }); handler(); }, {passive:false});
+  cv.addEventListener('mousedown', (e)=>{ e.preventDefault(); pressEffect(cv, ()=>{ if(redraw) redraw(); }); handler(); });
+}
+
+bindPressCanvas(startCanvas, ()=> startGame(), ()=> drawButtonCanvas(startCanvas,'START'));
+let audioInit = false;
+let musicOn = true;
+
+bindPressCanvas(muteCanvas, ()=> {
+  if(!audioInit){ initAudio(); audioInit = true; musicOn = true; drawButtonCanvas(muteCanvas,'MUTE'); return; }
+  musicOn = !musicOn;
+  drawButtonCanvas(muteCanvas, musicOn ? 'MUTE' : 'UNMUTE');
+  if(musicOn) startMusicLoop(); else stopMusicLoop();
+}, ()=> drawButtonCanvas(muteCanvas, musicOn ? 'MUTE' : 'UNMUTE'));
+
+bindPressCanvas(restartCanvas, ()=> { startGame(); }, ()=> drawButtonCanvas(restartCanvas,'RESTART') );
+
+bindPressCanvas(upC, ()=> move('up'), ()=> drawArrowCanvas(upC,'up'));
+bindPressCanvas(downC, ()=> move('down'), ()=> drawArrowCanvas(downC,'down'));
+bindPressCanvas(leftC, ()=> move('left'), ()=> drawArrowCanvas(leftC,'left'));
+bindPressCanvas(rightC, ()=> move('right'), ()=> drawArrowCanvas(rightC,'right'));
+
+/* keyboard */
+window.addEventListener('keydown', (e)=> {
+  if(!running && e.code === 'Space'){ startGame(); return; }
+  if(!running) return;
+  if(e.code === 'ArrowUp') move('up');
+  if(e.code === 'ArrowDown') move('down');
+  if(e.code === 'ArrowLeft') move('left');
+  if(e.code === 'ArrowRight') move('right');
+});
+
+/* ------------ audio: 3-voice chiptune (instrumental) ------------ */
+let audioCtx = null, master = null, melodyTimer = null, bassTimer = null, drumTimer = null;
+function initAudio(){
+  try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ console.warn('Audio not supported'); return; }
+  master = audioCtx.createGain(); master.gain.value = 0.14; master.connect(audioCtx.destination);
+  startMusicLoop(); // start immediately if allowed
+}
+
+function startMusicLoop(){
+  if(!audioCtx) return; stopMusicLoop();
+  const bpm = 140; const beat = 60 / bpm;
+  const motifA = [ 659, 659, 0, 659, 0, 523, 659, 784 ];
+  const motifB = [ 523, 587, 659, 698, 784 ];
+  let idx = 0; let pattern = Math.random() < 0.5 ? motifA.slice() : motifB.slice();
+
+  function scheduleMelody(){
+    if(!musicOn){ melodyTimer = setTimeout(scheduleMelody, 200); return; }
+    const note = pattern[idx % pattern.length];
+    if(note > 0){ const variation = (Math.random() < 0.12) ? 1.06 : 1.0; playSquare(note * variation, 0.18); if(Math.random()<0.08) playSquare(note*1.5, 0.04); }
+    idx++; melodyTimer = setTimeout(scheduleMelody, Math.max(120, (beat * 250) + (Math.random()*80 - 40)));
+    if(Math.random() < 0.04){ pattern = Math.random() < 0.5 ? motifA.slice() : motifB.slice(); idx = 0; }
+  }
+  scheduleMelody();
+
+  let bassIdx = 0;
+  function scheduleBass(){
+    if(!musicOn){ bassTimer = setTimeout(scheduleBass, 400); return; }
+    const root = 130; const note = bassIdx % 4 === 0 ? root : (bassIdx % 2 === 0 ? root*1.5 : root*2);
+    playSquare(note, 0.32); bassIdx++; bassTimer = setTimeout(scheduleBass, beat * 500);
+  }
+  scheduleBass();
+
+  function scheduleDrum(){
+    if(!musicOn){ drumTimer = setTimeout(scheduleDrum, 250); return; }
+    playNoise(0.04, 0.18); drumTimer = setTimeout(scheduleDrum, beat * 250);
+  }
+  scheduleDrum();
+}
+
+function stopMusicLoop(){ if(melodyTimer){ clearTimeout(melodyTimer); melodyTimer=null; } if(bassTimer){ clearTimeout(bassTimer); bassTimer=null; } if(drumTimer){ clearTimeout(drumTimer); drumTimer=null; } }
+
+function playSquare(freq, duration=0.18){
+  if(!audioCtx) return;
+  const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+  o.type = 'square'; o.frequency.value = freq; g.gain.value = 0; o.connect(g); g.connect(master);
+  const now = audioCtx.currentTime; g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.9, now+0.01); g.gain.exponentialRampToValueAtTime(0.001, now+duration);
+  o.start(now); o.stop(now + duration + 0.02);
+}
+function playNoise(duration=0.05, volume=0.3){
+  if(!audioCtx) return;
+  const sr = audioCtx.sampleRate; const bufferSize = Math.floor(sr * duration);
+  const buffer = audioCtx.createBuffer(1, bufferSize, sr); const data = buffer.getChannelData(0);
+  for(let i=0;i<bufferSize;i++) data[i] = (Math.random()*2 - 1) * (1 - i/bufferSize);
+  const src = audioCtx.createBufferSource(); const g = audioCtx.createGain(); g.gain.value = volume; src.buffer = buffer; src.connect(g); g.connect(master); src.start();
+}
+
+/* redraw UI after font load (in case) */
+if(document.fonts && document.fonts.ready){
+  document.fonts.ready.then(()=>{ drawTitle(); drawAllUI(); });
+}
+
+/* initial draw fallback */
+drawTitle(); drawAllUI();
+
+/* expose start for spacebar on some mobile */
+window.startGame = startGame;
+</script>
+</body>
+</html>

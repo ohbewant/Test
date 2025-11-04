@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Lead the Dog</title>
+<style>
+  body {
+    margin: 0;
+    background: #1b1b1b;
+    color: white;
+    font-family: monospace;
+    text-align: center;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    margin: 10px auto;
+    background: #4b8b3b;
+    image-rendering: pixelated;
+    border: 3px solid #fff;
+    touch-action: none;
+  }
+  #title, #gameOver {
+    position: absolute;
+    top: 35%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 18px;
+    background: rgba(0,0,0,0.85);
+    padding: 20px;
+    border: 2px solid #fff;
+  }
+  #gameOver { display: none; }
+
+  #controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-top: -30px;
+    user-select: none;
+  }
+  .btn {
+    width: 60px;
+    height: 60px;
+    background: #555;
+    margin: 5px;
+    border-radius: 8px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 24px;
+    color: white;
+    touch-action: manipulation;
+  }
+  .btn:active { background: #777; }
+
+  #levelText {
+    position: absolute;
+    top: 10%;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #ff0;
+    font-size: 20px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="title">
+  <h1>🐕 LEAD THE DOG 🐕</h1>
+  <p>Lead your dog across the road!</p>
+  <p><b>Use arrows or on-screen buttons</b></p>
+  <button class="btn" onclick="startGame()">Start</button>
+</div>
+
+<div id="gameOver">
+  <h2>Game Over. Dog died!</h2>
+  <p>Lead better — join the Anchor Gen-Z Conference on 15.11.2025!</p>
+  <button class="btn" onclick="startGame()">Restart</button>
+</div>
+
+<div id="levelText">Next Level!</div>
+
+<canvas id="game" width="400" height="400"></canvas>
+
+<div id="controls">
+  <div class="btn" id="left">⬅️</div>
+  <div>
+    <div class="btn" id="up">⬆️</div>
+    <div class="btn" id="down">⬇️</div>
+  </div>
+  <div class="btn" id="right">➡️</div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let player, dog, cars, lanes, speed, gameRunning, score, levelUpFlash = 0;
+
+// ========== RESET ==========
+function resetGame() {
+  player = { x: 180, y: 360, size: 16 };
+  dog = { x: player.x + 18, y: player.y + 2, size: 14 };
+  lanes = 5;
+  cars = [];
+  speed = 2;
+  score = 0;
+  gameRunning = true;
+  document.getElementById("title").style.display = "none";
+  document.getElementById("gameOver").style.display = "none";
+  spawnCars();
+  gameLoop();
+}
+
+// ========== CARS ==========
+function spawnCars() {
+  cars = [];
+  for (let i = 0; i < lanes; i++) {
+    let y = i * 70 + 40;
+    let dir = i % 2 === 0 ? 1 : -1;
+    let x = dir === 1 ? Math.random() * -200 : Math.random() * 600;
+    let color = ["#d22","#2ad","#ff7f00","#9b59b6"][i % 4];
+    cars.push({ x, y, w: 50, h: 20, dir, color });
+  }
+}
+function updateCars() {
+  cars.forEach(car => {
+    car.x += car.dir * speed;
+    if (car.dir === 1 && car.x > 420) car.x = -120;
+    if (car.dir === -1 && car.x < -120) car.x = 420;
+  });
+}
+function drawCars() {
+  cars.forEach(car => {
+    ctx.fillStyle = car.color;
+    ctx.fillRect(car.x, car.y, car.w, car.h);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(car.x + 5, car.y + 4, 6, 6);
+    ctx.fillRect(car.x + car.w - 11, car.y + 4, 6, 6);
+  });
+}
+
+// ========== CHARACTERS ==========
+function drawPlayer() {
+  ctx.fillStyle = "#00f"; // legs
+  ctx.fillRect(player.x + 2, player.y + 12, 4, 4);
+  ctx.fillRect(player.x + 10, player.y + 12, 4, 4);
+  ctx.fillStyle = "#ff0"; // body
+  ctx.fillRect(player.x + 2, player.y + 4, 12, 8);
+  ctx.fillStyle = "#f1c27d"; // head
+  ctx.fillRect(player.x + 4, player.y - 4, 8, 6);
+}
+function drawDog() {
+  ctx.fillStyle = "#8b4513";
+  ctx.fillRect(dog.x, dog.y + 4, 14, 8);
+  ctx.fillRect(dog.x - 4, dog.y + 2, 6, 6); // head
+  ctx.fillRect(dog.x - 4, dog.y, 2, 2); // ear
+  ctx.fillRect(dog.x + 14, dog.y + 5, 3, 2); // tail
+  ctx.fillRect(dog.x + 2, dog.y + 10, 2, 2); // legs
+  ctx.fillRect(dog.x + 10, dog.y + 10, 2, 2);
+}
+
+// ========== COLLISION & LEVEL ==========
+function collision(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.size > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.size > b.y
+  );
+}
+function checkCollision() {
+  for (let car of cars)
+    if (collision(player, car) || collision(dog, car)) return true;
+  return false;
+}
+
+function nextLevel() {
+  score++;
+  player.y = 360;
+  dog.y = player.y + 2;
+  speed += 0.6;
+
+  // Flash "Next Level!"
+  const levelText = document.getElementById("levelText");
+  levelText.style.display = "block";
+  levelText.innerText = "Next Level! Speed: " + speed.toFixed(1);
+  setTimeout(() => (levelText.style.display = "none"), 1000);
+}
+
+// ========== GAME LOOP ==========
+function drawScore() {
+  ctx.fillStyle = "white";
+  ctx.font = "14px monospace";
+  ctx.fillText("Crossed: " + score, 10, 18);
+}
+function drawRoad() {
+  ctx.fillStyle = "#555";
+  ctx.fillRect(0, 40, 400, 320);
+  for (let i = 1; i < lanes; i++) {
+    ctx.strokeStyle = "#bbb";
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(0, i * 70 + 10);
+    ctx.lineTo(400, i * 70 + 10);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function gameLoop() {
+  if (!gameRunning) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawRoad();
+  updateCars();
+  drawCars();
+  drawPlayer();
+  drawDog();
+  drawScore();
+
+  if (checkCollision()) return endGame();
+
+  // ✅ Proper crossing detection
+  if (player.y <= 0) {
+    nextLevel();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+function endGame() {
+  gameRunning = false;
+  document.getElementById("gameOver").style.display = "block";
+}
+function startGame() { resetGame(); }
+
+// ========== MOVEMENT ==========
+function movePlayer(code) {
+  switch (code) {
+    case "ArrowUp": player.y -= 20; dog.y -= 20; break;
+    case "ArrowDown": player.y += 20; dog.y += 20; break;
+    case "ArrowLeft": player.x -= 20; dog.x -= 20; break;
+    case "ArrowRight": player.x += 20; dog.x += 20; break;
+  }
+  player.x = Math.max(0, Math.min(player.x, canvas.width - player.size));
+  player.y = Math.max(0, Math.min(player.y, canvas.height - player.size));
+  dog.x = player.x + 18;
+}
+window.addEventListener("keydown", e => {
+  if (!gameRunning && e.code === "Space") startGame();
+  if (gameRunning) movePlayer(e.code);
+});
+document.getElementById("up").ontouchstart = () => movePlayer("ArrowUp");
+document.getElementById("down").ontouchstart = () => movePlayer("ArrowDown");
+document.getElementById("left").ontouchstart = () => movePlayer("ArrowLeft");
+document.getElementById("right").ontouchstart = () => movePlayer("ArrowRight");
+</script>
+</body>
+</html>
